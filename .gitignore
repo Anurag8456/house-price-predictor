@@ -1,0 +1,20 @@
+# Java / Spring Boot (backend)
+backend/target/
+backend/.idea/
+backend/*.iml
+
+# house-price-ml-engine
+ml-engine/venv/
+ml-engine/__pycache__/
+ml-engine/*.pyc
+ml-engine/.env
+
+# React (frontend)
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+
+# General
+.idea/
+.DS_Store
+*.log
