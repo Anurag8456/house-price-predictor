@@ -5,7 +5,7 @@ import {
     ResponsiveContainer, ReferenceLine
 } from 'recharts';
 import { TrendingUp } from 'lucide-react';
-import { formatPrice } from './utils';
+import { formatPrice } from '../utils';
 
 function generatePriceHistory(predictedPrice, years = 5) {
     if (predictedPrice == null || predictedPrice <= 0) return [];

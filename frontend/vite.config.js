@@ -4,4 +4,20 @@ import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          // Group recharts + its d3 dependencies into one lazy chunk
+          if (id.includes('node_modules/recharts') || id.includes('node_modules/d3-') || id.includes('node_modules/d3/')) {
+            return 'chart-vendor';
+          }
+          // Group react + react-dom + framer-motion into core vendor
+          if (id.includes('node_modules/react-dom') || id.includes('node_modules/react/') || id.includes('node_modules/framer-motion')) {
+            return 'core-vendor';
+          }
+        },
+      },
+    },
+  },
 })
