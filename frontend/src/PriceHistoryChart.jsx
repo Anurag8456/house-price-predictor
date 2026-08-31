@@ -11,12 +11,14 @@ function generatePriceHistory(predictedPrice, years = 5) {
     if (predictedPrice == null || predictedPrice <= 0) return [];
     const now = new Date().getFullYear();
     const data = [];
-    let basePrice = predictedPrice * (1 - (years * 0.08 + Math.random() * 0.04));
+    // Use a seeded approach so the same price always produces the same chart
+    const seed = Math.floor(predictedPrice * 100) % 1000;
+    let basePrice = predictedPrice * (1 - (years * 0.08 + (seed % 5) * 0.01));
 
     for (let i = years; i >= 0; i--) {
         const year = now - i;
         const growth = (years - i) / years;
-        const jitter = (Math.random() - 0.5) * predictedPrice * 0.03;
+        const jitter = ((seed + i * 7) % 10 - 5) * predictedPrice * 0.005;
         const price = Math.max(basePrice + (predictedPrice - basePrice) * growth + jitter, 0);
         data.push({
             year: String(year),
@@ -55,6 +57,8 @@ function CustomTooltip({ active, payload }) {
 
 function PriceHistoryChart({ predictedPrice, priceHistory }) {
     const [period, setPeriod] = useState('5y');
+
+    const isProjected = !(priceHistory && priceHistory.length > 0);
 
     const chartData = useMemo(() => {
         if (priceHistory && priceHistory.length > 0) {
@@ -122,6 +126,11 @@ function PriceHistoryChart({ predictedPrice, priceHistory }) {
 
             {/* Total Return Badge */}
             <div className="flex items-center gap-2 mb-4">
+                {isProjected && (
+                    <span className="text-[10px] font-semibold tracking-wide uppercase px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/20">
+                        Projected
+                    </span>
+                )}
                 <span className="text-xs text-slate-500">Total Return:</span>
                 <span className={'text-sm font-bold ' + (totalReturn >= 0 ? 'text-emerald-400' : 'text-red-400')}>
                     {totalReturn >= 0 ? '+' : ''}{totalReturn.toFixed(1)}%

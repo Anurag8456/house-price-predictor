@@ -6,12 +6,20 @@ import pandas as pd
 # Initialize FastAPI application
 app = FastAPI(title="House Price Prediction ML Engine")
 
-# Load trained XGBoost model from file
+# Load trained XGBoost model and metadata from file
+model = None
+metadata = None
 try:
     model = joblib.load('xgboost_model.pkl')
     print("XGBoost model loaded successfully into FastAPI service.")
 except Exception as e:
     print(f"Error loading model: {e}")
+
+try:
+    metadata = joblib.load('model_metadata.pkl')
+    print(f"Model metadata loaded: R2={metadata.get('r2_score', 'N/A')}")
+except Exception:
+    print("No model metadata found -- metrics will not be returned.")
 
 # Define expected incoming JSON request payload structure
 class PropertyData(BaseModel):
@@ -22,22 +30,46 @@ class PropertyData(BaseModel):
 # Health check root endpoint
 @app.get("/")
 def read_root():
-    return {"status": "ML Engine API is running"}
+    return {
+        "status": "ML Engine API is running",
+        "model_loaded": model is not None,
+        "metrics": metadata if metadata else None
+    }
 
 # Main prediction endpoint
 @app.post("/predict")
 def predict_price(data: PropertyData):
     try:
-        # Convert incoming JSON payload into a DataFrame for XGBoost
-        input_data = pd.DataFrame([data.model_dump()])
-        
+        if model is None:
+            raise HTTPException(status_code=503, detail="Model not loaded")
+
+        # Engineer the same features used during training
+        input_dict = data.model_dump()
+        input_dict['sqft_per_bhk'] = input_dict['sqft'] / input_dict['bhk']
+        input_dict['bath_per_bhk'] = input_dict['bath'] / input_dict['bhk']
+        input_dict['total_rooms'] = input_dict['bath'] + input_dict['bhk']
+
+        # Convert to DataFrame in the same column order as training
+        feature_cols = ['sqft', 'bath', 'bhk', 'sqft_per_bhk', 'bath_per_bhk', 'total_rooms']
+        input_data = pd.DataFrame([input_dict])[feature_cols]
+
         # Make prediction
         prediction = model.predict(input_data)
-        
-        # Return numerical result
-        return {
+
+        # Build response with model metrics
+        response = {
             "status": "success",
             "predicted_price": float(prediction[0])
         }
+        if metadata:
+            response["model_metrics"] = {
+                "r2_score": metadata.get("r2_score"),
+                "mae": metadata.get("mae"),
+                "rmse": float(metadata.get("rmse")) if metadata.get("rmse") is not None else None,
+                "mape": float(metadata.get("mape")) if metadata.get("mape") is not None else None,
+            }
+        return response
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))

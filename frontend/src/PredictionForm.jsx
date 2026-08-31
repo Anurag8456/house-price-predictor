@@ -82,7 +82,7 @@ function SelectField({ label, icon: Icon, name, value, onChange, options, placeh
     );
 }
 
-function PredictionForm({ onResult, onLoading }) {
+function PredictionForm({ onResult, onLoading, onProgress }) {
     const [formData, setFormData] = useState({
         sqft: 1500,
         bath: 2,
@@ -106,13 +106,58 @@ function PredictionForm({ onResult, onLoading }) {
         setError('');
         setSubmitting(true);
         onLoading();
+
+        const apiUrl = import.meta.env.VITE_API_URL || '';
+        const fullUrl = apiUrl.replace(/\/+$/, '') + '/api/v1/predict/stream';
+
         try {
-            const api = (await import('./api')).default;
-            const res = await api.post('/api/v1/predict', formData);
-            onResult(res.data);
+            const response = await fetch(fullUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(formData),
+            });
+
+            if (!response.ok) {
+                throw new Error(`Server responded with ${response.status}`);
+            }
+
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+
+                buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split('\n');
+                buffer = lines.pop(); // Keep incomplete line in buffer
+
+                for (const line of lines) {
+                    if (line.startsWith('event: ')) {
+                        var eventType = line.slice(7).trim();
+                    } else if (line.startsWith('data: ')) {
+                        const rawData = line.slice(6);
+                        try {
+                            const parsed = JSON.parse(rawData);
+                            if (eventType === 'progress') {
+                                onProgress(parsed);
+                            } else if (eventType === 'result') {
+                                onResult(parsed);
+                            } else if (eventType === 'error') {
+                                setError(parsed.message || 'An error occurred during prediction.');
+                                onResult(null);
+                            }
+                        } catch (parseErr) {
+                            // SSE comment or empty data — skip
+                        }
+                        eventType = null;
+                    }
+                }
+            }
         } catch (err) {
             console.error(err);
-            setError('Could not reach the prediction engine. Please confirm the backend is running.');
+            setError(err.message || 'Could not reach the prediction engine. Please confirm the backend is running.');
             onResult(null);
         } finally {
             setSubmitting(false);

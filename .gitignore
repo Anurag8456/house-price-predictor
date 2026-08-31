@@ -4,10 +4,15 @@ backend/.idea/
 backend/*.iml
 
 # house-price-ml-engine
-ml-engine/venv/
-ml-engine/__pycache__/
-ml-engine/*.pyc
-ml-engine/.env
+house-price-ml-engine/venv/
+house-price-ml-engine/__pycache__/
+house-price-ml-engine/*.pyc
+house-price-ml-engine/.env
+house-price-ml-engine/model_metadata.pkl
+
+# IDE
+.vscode/
+.idea/
 
 # React (frontend)
 frontend/node_modules/
