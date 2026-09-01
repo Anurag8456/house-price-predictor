@@ -1,4 +1,4 @@
-import { useState, useCallback, lazy, Suspense } from 'react';
+import { useState, useCallback, useRef, lazy, Suspense } from 'react';
 import { Sparkles } from 'lucide-react';
 import Reveal from './components/Reveal';
 import { motion } from 'framer-motion';
@@ -29,7 +29,13 @@ function App() {
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState([]);
 
+  const safetyTimerRef = useRef(null);
+
   const handleResult = useCallback((data) => {
+    if (safetyTimerRef.current) {
+      clearTimeout(safetyTimerRef.current);
+      safetyTimerRef.current = null;
+    }
     setResult(data);
     setLoading(false);
     setProgress([]);
@@ -39,6 +45,13 @@ function App() {
     setLoading(true);
     setResult(null);
     setProgress([]);
+    // Safety net: if no result arrives in 120s, clear loading so user isn't stuck forever
+    if (safetyTimerRef.current) clearTimeout(safetyTimerRef.current);
+    safetyTimerRef.current = setTimeout(() => {
+      console.warn('[App] Safety timeout: no result in 120s, clearing loading');
+      setLoading(false);
+      setProgress([]);
+    }, 120000);
   }, []);
 
   const handleProgress = useCallback((stepData) => {

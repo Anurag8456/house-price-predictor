@@ -118,10 +118,12 @@ export default function PredictionSection({ onResult, onLoading, onProgress }) {
 
     const apiUrl = import.meta.env.VITE_API_URL || '';
     const fullUrl = apiUrl.replace(/\/+$/, '') + '/api/v1/predict/stream';
+    console.log('[Prediction] Sending request to:', fullUrl);
 
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 90000); // 90s for cold starts
+      // 90s for fetch (cold start) + 120s safety for SSE reading
+      const fetchTimeout = setTimeout(() => controller.abort(), 90000);
 
       const response = await fetch(fullUrl, {
         method: 'POST',
@@ -130,7 +132,10 @@ export default function PredictionSection({ onResult, onLoading, onProgress }) {
         signal: controller.signal,
       });
 
-      clearTimeout(timeoutId);
+      clearTimeout(fetchTimeout);
+
+      const contentType = response.headers.get('content-type') || '';
+      console.log('[Prediction] Response status:', response.status, 'Content-Type:', contentType);
 
       if (!response.ok) {
         let errorMsg = `Server error (${response.status})`;
@@ -141,47 +146,67 @@ export default function PredictionSection({ onResult, onLoading, onProgress }) {
         throw new Error(errorMsg);
       }
 
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
+      // ── Strategy: read the FULL response text, then parse SSE events ──
+      // This eliminates all chunk-boundary, CRLF, and buffer-flushing issues.
+      const fullText = await response.text();
+      console.log('[Prediction] Full response length:', fullText.length, 'chars');
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
+      let resultReceived = false;
+      let currentEventType = null;
 
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop();
+      // Split by newlines, stripping \r from CRLF line endings
+      const lines = fullText.split('\n');
+      console.log('[Prediction] Parsed', lines.length, 'SSE lines');
 
-        let currentEventType = null;
-        for (const line of lines) {
-          // SSE spec: space after colon is optional; Spring Boot sends 'event:progress' (no space)
-          if (line.startsWith('event:') || line.startsWith('event: ')) {
-            currentEventType = line.replace(/^event:\s*/, '').trim();
-          } else if (line.startsWith('data:') || line.startsWith('data: ')) {
-            const rawData = line.replace(/^data:\s*/, '');
-            try {
-              const parsed = JSON.parse(rawData);
-              if (currentEventType === 'progress') {
-                onProgress(parsed);
-              } else if (currentEventType === 'result') {
-                onResult(parsed);
-              } else if (currentEventType === 'error') {
-                setError(parsed.message || 'An error occurred during prediction.');
-                onResult(null);
-              }
-            } catch {
-              // SSE comment or empty data — skip
-            }
+      for (const rawLine of lines) {
+        const line = rawLine.replace(/\r$/, ''); // strip trailing \r from CRLF
+
+        if (line.startsWith('event:') || line.startsWith('event: ')) {
+          currentEventType = line.replace(/^event:\s*/, '').trim();
+          console.log('[Prediction] SSE event type:', currentEventType);
+        } else if (line.startsWith('data:') || line.startsWith('data: ')) {
+          const rawData = line.replace(/^data:\s*/, '');
+          let parsed;
+          try {
+            parsed = JSON.parse(rawData);
+          } catch (parseErr) {
+            console.warn('[Prediction] JSON parse failed for:', rawData.substring(0, 200), 'Error:', parseErr.message);
             currentEventType = null;
-          } else if (line.trim() === '') {
-            // Empty line = end of SSE event, reset event type
-            currentEventType = null;
+            continue;
           }
+
+          if (currentEventType === 'progress') {
+            onProgress(parsed);
+          } else if (currentEventType === 'result') {
+            console.log('[Prediction] ✅ RESULT RECEIVED:', JSON.stringify(parsed).substring(0, 200));
+            onResult(parsed);
+            resultReceived = true;
+          } else if (currentEventType === 'error') {
+            console.warn('[Prediction] Error event:', parsed);
+            setError(parsed.message || 'An error occurred during prediction.');
+            onResult(null);
+            resultReceived = true;
+          } else {
+            console.warn('[Prediction] Data line with no event type:', line.substring(0, 100));
+          }
+
+          // Reset event type after handling data (standard SSE behavior)
+          currentEventType = null;
+        } else if (line.trim() === '') {
+          // Blank line = event boundary
+          currentEventType = null;
         }
       }
+
+      if (resultReceived) {
+        console.log('[Prediction] ✅ Prediction completed successfully');
+      } else {
+        console.warn('[Prediction] ⚠️ Stream ended WITHOUT result event. Raw response preview:', fullText.substring(0, 500));
+        setError('The prediction completed but the result could not be parsed. Please try again.');
+        onResult(null);
+      }
     } catch (err) {
-      console.error('Prediction request failed:', err);
+      console.error('[Prediction] ❌ Request failed:', err.name, err.message);
       if (err.name === 'AbortError') {
         setError('The prediction request timed out. The backend or ML engine may be starting up — please try again in a minute.');
       } else if (err.message.includes('Failed to fetch') || err.message.includes('NetworkError')) {
