@@ -45,16 +45,6 @@ public class GlobalExceptionHandler {
         ));
     }
 
-    // Catch classic 404 (Spring Boot 2.x style)
-    @ExceptionHandler(org.springframework.web.servlet.mvc.support.DefaultHandlerExceptionResolver.class)
-    public ResponseEntity<Map<String, String>> handleDefaultHandler(
-            org.springframework.web.servlet.mvc.support.DefaultHandlerExceptionResolver ex) {
-        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of(
-                "error", "Not found",
-                "status", "404"
-        ));
-    }
-
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, String>> handleGenericException(Exception ex) {
         log.error("Unhandled exception: {}", ex.getMessage(), ex);
