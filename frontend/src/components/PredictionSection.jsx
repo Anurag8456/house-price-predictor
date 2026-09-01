@@ -120,14 +120,25 @@ export default function PredictionSection({ onResult, onLoading, onProgress }) {
     const fullUrl = apiUrl.replace(/\/+$/, '') + '/api/v1/predict/stream';
 
     try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 90000); // 90s for cold starts
+
       const response = await fetch(fullUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(formData),
+        signal: controller.signal,
       });
 
+      clearTimeout(timeoutId);
+
       if (!response.ok) {
-        throw new Error(`Server responded with ${response.status}`);
+        let errorMsg = `Server error (${response.status})`;
+        try {
+          const errorBody = await response.json();
+          if (errorBody.error) errorMsg = errorBody.error;
+        } catch { /* not JSON */ }
+        throw new Error(errorMsg);
       }
 
       const reader = response.body.getReader();
@@ -144,10 +155,11 @@ export default function PredictionSection({ onResult, onLoading, onProgress }) {
 
         for (const line of lines) {
           let eventType = null;
-          if (line.startsWith('event: ')) {
-            eventType = line.slice(7).trim();
-          } else if (line.startsWith('data: ')) {
-            const rawData = line.slice(6);
+          // SSE spec: space after colon is optional; Spring Boot sends 'event:progress' (no space)
+          if (line.startsWith('event:') || line.startsWith('event: ')) {
+            eventType = line.replace(/^event:\s*/, '').trim();
+          } else if (line.startsWith('data:') || line.startsWith('data: ')) {
+            const rawData = line.replace(/^data:\s*/, '');
             try {
               const parsed = JSON.parse(rawData);
               if (eventType === 'progress') {
@@ -165,8 +177,14 @@ export default function PredictionSection({ onResult, onLoading, onProgress }) {
         }
       }
     } catch (err) {
-      console.error(err);
-      setError(err.message || 'Could not reach the prediction engine. Please confirm the backend is running.');
+      console.error('Prediction request failed:', err);
+      if (err.name === 'AbortError') {
+        setError('The prediction request timed out. The backend or ML engine may be starting up — please try again in a minute.');
+      } else if (err.message.includes('Failed to fetch') || err.message.includes('NetworkError')) {
+        setError('Unable to reach the backend. This may be due to CORS restrictions or the service may be restarting. Please try again in a moment.');
+      } else {
+        setError(err.message || 'Could not reach the prediction engine. Please confirm the backend is running.');
+      }
       onResult(null);
     } finally {
       setSubmitting(false);

@@ -56,13 +56,11 @@ public class PredictionController {
                 request.getBath(),
                 request.getBhk()
         );
-
         log.info("2. Calling Python XGBoost Engine...");
+        long mlStart = System.currentTimeMillis();
         Double price = mlEngineClient.getPredictedPrice(
-                request.getSqft(),
-                request.getBath(),
-                request.getBhk()
-        );
+                request.getSqft(), request.getBath(), request.getBhk());
+        log.info("2b. ML Engine returned price={} in {}ms", price, System.currentTimeMillis() - mlStart);
 
         log.info("3. Python returned price: {}. Calling Gemini AI...", price);
         String report = geminiService.generateInvestmentReport(
@@ -96,10 +94,11 @@ public class PredictionController {
         SseEmitter emitter = new SseEmitter(300_000L);
 
         executor.execute(() -> {
+            PropertyQuery savedQuery = null;
             try {
                 // Step 1: Save query to DB
                 sendProgress(emitter, "query", "in_progress", "Saving property query to database...");
-                PropertyQuery savedQuery = databaseService.saveQuery(
+                savedQuery = databaseService.saveQuery(
                         request.getSqft(), request.getBath(), request.getBhk());
                 sendProgress(emitter, "query", "done", "Query saved.");
 
@@ -107,7 +106,7 @@ public class PredictionController {
                 sendProgress(emitter, "ml", "in_progress", "Calling XGBoost prediction engine...");
                 Double price = mlEngineClient.getPredictedPrice(
                         request.getSqft(), request.getBath(), request.getBhk());
-                sendProgress(emitter, "ml", "done", "Prediction received.");
+                sendProgress(emitter, "ml", "done", String.format("Prediction received: ₹%.2f Lakhs", price));
 
                 // Step 3: Call Gemini AI
                 sendProgress(emitter, "ai", "in_progress", "Generating AI investment analysis...");
@@ -136,10 +135,14 @@ public class PredictionController {
                 emitter.complete();
 
             } catch (IOException e) {
+                log.error("SSE send failed: {}", e.getMessage());
                 emitter.completeWithError(e);
             } catch (Exception e) {
+                log.error("Prediction pipeline failed: {}", e.getMessage());
                 try {
-                    sendProgress(emitter, "error", "error", e.getMessage());
+                    String errorMsg = e.getMessage();
+                    if (errorMsg == null || errorMsg.isBlank()) errorMsg = "Prediction failed: " + e.getClass().getSimpleName();
+                    sendProgress(emitter, "error", "error", errorMsg);
                     emitter.complete();
                 } catch (IOException ignored) {
                     emitter.completeWithError(e);

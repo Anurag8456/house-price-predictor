@@ -20,7 +20,7 @@ public class GeminiService {
 
     private final WebClient webClient;
 
-    @Value("${gemini.api.key}")
+    @Value("${gemini.api.key:}")
     private String apiKey;
 
     public GeminiService() {
@@ -35,6 +35,12 @@ public class GeminiService {
     }
 
     public String generateInvestmentReport(Integer sqft, Integer bhk, Double predictedPrice, String propertyType, String location) {
+        // If no API key is configured, degrade gracefully
+        if (apiKey == null || apiKey.isBlank()) {
+            log.warn("GEMINI_API_KEY not configured — returning fallback report");
+            return "AI analysis is not configured. The prediction above is based on the XGBoost ML model.";
+        }
+
         // Build a richer prompt that includes location and property type
         String locationContext = (location != null && !location.isBlank())
                 ? " in " + location.substring(0, 1).toUpperCase() + location.substring(1)
