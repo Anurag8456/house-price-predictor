@@ -1,4 +1,4 @@
-FROM python:3.11-slim
+FROM python:3.12-slim
 
 WORKDIR /app
 
@@ -9,6 +9,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy application code and trained model
 COPY main.py .
 COPY xgboost_model.pkl .
+COPY model_metadata.pkl .
 COPY housing.csv .
 
 EXPOSE 8001

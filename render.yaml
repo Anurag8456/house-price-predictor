@@ -1,0 +1,61 @@
+# ─────────────────────────────────────────────────────────
+# render.yaml — House Price Predictor deployment blueprint
+# ─────────────────────────────────────────────────────────
+# All database credentials MUST be explicitly set in Render.
+# No hardcoded fallbacks. The backend will fail fast if required
+# environment variables are missing.
+# ─────────────────────────────────────────────────────────
+
+services:
+  # ── ML Engine (Python FastAPI + XGBoost) ──
+  - type: web
+    name: ml-engine
+    runtime: python
+    plan: free
+    rootDir: house-price-ml-engine
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12"
+    healthCheckPath: /
+
+  # ── Backend (Spring Boot) ──
+  - type: web
+    name: backend
+    runtime: java
+    plan: free
+    rootDir: backend
+    buildCommand: ./mvnw clean package -DskipTests
+    startCommand: java -jar target/backend-*.jar
+    envVars:
+      - key: JAVA_VERSION
+        value: "17"
+
+      # ── Database (ALL REQUIRED — no fallbacks) ──
+      # SPRING_DATASOURCE_URL must be a full JDBC URL:
+      #   jdbc:postgresql://HOST:PORT/DATABASE?sslmode=require
+      - key: SPRING_DATASOURCE_URL
+        sync: false
+      - key: SPRING_DATASOURCE_USERNAME
+        sync: false
+      - key: SPRING_DATASOURCE_PASSWORD
+        sync: false
+
+      # ── ML Engine URL (REQUIRED) ──
+      # The Render public URL of the ML Engine service, no trailing slash.
+      # The backend appends /predict to this base URL.
+      - key: ML_ENGINE_URL
+        sync: false
+
+      # ── Gemini API Key (REQUIRED) ──
+      - key: GEMINI_API_KEY
+        sync: false
+
+      # ── CORS (REQUIRED in production) ──
+      # Comma-separated frontend origins.
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+
+    # No healthCheckPath — backend has no GET endpoint.
+    # Render will verify the service starts via the start command.

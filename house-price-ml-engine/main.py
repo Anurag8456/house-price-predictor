@@ -1,7 +1,10 @@
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
+from pathlib import Path
 import joblib
 import pandas as pd
+import os
+import sys
 
 # Initialize FastAPI application
 app = FastAPI(title="House Price Prediction ML Engine")
@@ -9,17 +12,30 @@ app = FastAPI(title="House Price Prediction ML Engine")
 # Load trained XGBoost model and metadata from file
 model = None
 metadata = None
-try:
-    model = joblib.load('xgboost_model.pkl')
-    print("XGBoost model loaded successfully into FastAPI service.")
-except Exception as e:
-    print(f"Error loading model: {e}")
+
+model_path = Path("xgboost_model.pkl")
+metadata_path = Path("model_metadata.pkl")
+
+if not model_path.exists():
+    print(f"FATAL: Model file not found at {model_path.resolve()}")
+    print(f"Available files: {list(Path('.').iterdir())}")
+    sys.exit(1)
 
 try:
-    metadata = joblib.load('model_metadata.pkl')
-    print(f"Model metadata loaded: R2={metadata.get('r2_score', 'N/A')}")
-except Exception:
-    print("No model metadata found -- metrics will not be returned.")
+    model = joblib.load(model_path)
+    print(f"XGBoost model loaded successfully from {model_path}.")
+except Exception as e:
+    print(f"FATAL: Failed to load model: {e}")
+    sys.exit(1)
+
+if metadata_path.exists():
+    try:
+        metadata = joblib.load(metadata_path)
+        print(f"Model metadata loaded: R2={metadata.get('r2_score', 'N/A')}")
+    except Exception as e:
+        print(f"Warning: Could not load metadata: {e}")
+else:
+    print("No model_metadata.pkl found -- metrics will not be returned.")
 
 # Define expected incoming JSON request payload structure
 class PropertyData(BaseModel):
