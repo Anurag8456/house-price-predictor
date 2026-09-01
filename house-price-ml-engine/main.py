@@ -10,20 +10,27 @@ import sys
 app = FastAPI(title="House Price Prediction ML Engine")
 
 # Load trained XGBoost model and metadata from file
+import xgboost as xgb
+
 model = None
 metadata = None
 
-model_path = Path("xgboost_model.pkl")
+# Try native XGBoost JSON format first (cross-version safe), fall back to pickle
+model_json_path = Path("xgboost_model.json")
+model_pkl_path = Path("xgboost_model.pkl")
 metadata_path = Path("model_metadata.pkl")
 
-if not model_path.exists():
-    print(f"FATAL: Model file not found at {model_path.resolve()}")
-    print(f"Available files: {list(Path('.').iterdir())}")
-    sys.exit(1)
-
 try:
-    model = joblib.load(model_path)
-    print(f"XGBoost model loaded successfully from {model_path}.")
+    if model_json_path.exists():
+        model = xgb.XGBRegressor()
+        model.load_model(str(model_json_path))
+        print(f"XGBoost model loaded from {model_json_path} (native format).")
+    elif model_pkl_path.exists():
+        model = joblib.load(model_pkl_path)
+        print(f"XGBoost model loaded from {model_pkl_path} (pickle format).")
+    else:
+        print(f"FATAL: No model file found. Available: {list(Path('.').iterdir())}")
+        sys.exit(1)
 except Exception as e:
     print(f"FATAL: Failed to load model: {e}")
     sys.exit(1)

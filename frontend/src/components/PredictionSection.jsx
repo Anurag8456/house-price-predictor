@@ -153,26 +153,30 @@ export default function PredictionSection({ onResult, onLoading, onProgress }) {
         const lines = buffer.split('\n');
         buffer = lines.pop();
 
+        let currentEventType = null;
         for (const line of lines) {
-          let eventType = null;
           // SSE spec: space after colon is optional; Spring Boot sends 'event:progress' (no space)
           if (line.startsWith('event:') || line.startsWith('event: ')) {
-            eventType = line.replace(/^event:\s*/, '').trim();
+            currentEventType = line.replace(/^event:\s*/, '').trim();
           } else if (line.startsWith('data:') || line.startsWith('data: ')) {
             const rawData = line.replace(/^data:\s*/, '');
             try {
               const parsed = JSON.parse(rawData);
-              if (eventType === 'progress') {
+              if (currentEventType === 'progress') {
                 onProgress(parsed);
-              } else if (eventType === 'result') {
+              } else if (currentEventType === 'result') {
                 onResult(parsed);
-              } else if (eventType === 'error') {
+              } else if (currentEventType === 'error') {
                 setError(parsed.message || 'An error occurred during prediction.');
                 onResult(null);
               }
             } catch {
               // SSE comment or empty data — skip
             }
+            currentEventType = null;
+          } else if (line.trim() === '') {
+            // Empty line = end of SSE event, reset event type
+            currentEventType = null;
           }
         }
       }
